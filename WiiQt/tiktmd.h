@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef TIKTMD_H
 #define TIKTMD_H
 

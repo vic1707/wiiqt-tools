@@ -80,8 +80,22 @@ SHA-1: Paul E. Jones. Upstream collection: trapexit.
 
 * License
 
-GPL-2.0, see =COPYING=. The tree mixes GPL-2.0 sources (giantpune, Segher) with
-permissively licensed AES/SHA-1; GPL-2.0 is the only consistent umbrella.
+GPL-3.0-only, see =COPYING=: giantpune released WiiQt under GPLv3 (its Google
+Code project, =code.google.com/archive/p/wiiqt=). This fork's =COPYING= was GPL-2.0
+until it was corrected to match. The exceptions keep their own terms:
+
+- Segher Boessenkool's code is GPL-2.0-only (=LICENSES/GPL-2.0.txt=): =bn.cpp=,
+  =ec.cpp= and the marked parts of =tiktmd.cpp= and =nandspare.cpp=. GPLv2-only
+  code cannot be combined with GPLv3 code, so binaries built with it cannot be
+  distributed.
+- =aes.c= (Mike Scott) grants free direct or derivative use; =md5.cpp= carries
+  RSA Data Security's license.
+- =sha1.c= (Paul E. Jones) grants no license. No library or tool built here
+  uses it; only the unmaintained =saveToy= does.
+- Bundled third-party code under =saveToy/= and =thp_player/= (QuaZIP, zlib,
+  libjpeg headers) keeps its own notices.
+
+Each file in the NAND library carries an SPDX line.
 
 * Notes
 

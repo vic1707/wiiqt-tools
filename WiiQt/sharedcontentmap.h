@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef SHAREDCONTENTMAP_H
 #define SHAREDCONTENTMAP_H
 

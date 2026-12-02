@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef BLOCKS0TO7_H
 #define BLOCKS0TO7_H
 

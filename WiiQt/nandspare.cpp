@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-2.0-only
+// giantpune's WiiQt code is GPL-3.0-only; the parts marked below are
+// Segher Boessenkool's, GPL-2.0-only, which GPLv3 code cannot be combined with.
 #include "nandspare.h"
 #include "tools.h"
 
@@ -11,6 +14,7 @@ void NandSpare::SetHMacKey( const QByteArray &key )
     hmacKey = key;
 }
 
+// --- Segher Boessenkool, Copyright 2007,2008, GPL-2.0-only: parity and calc_ecc from his Wii tools' tools.c ---
 quint8 NandSpare::Parity( quint8 x )
 {
     quint8 y = 0;
@@ -75,6 +79,7 @@ QByteArray NandSpare::CalcEcc( const QByteArray &in )
     }
     return ret;
 }
+// --- end of Segher Boessenkool's code ---
 
 void wbe32(void *ptr, quint32 val) { *(quint32*)ptr = qFromBigEndian( (quint32)val ); }
 void wbe16(void *ptr, quint16 val) { *(quint16*)ptr = qFromBigEndian( val ); }

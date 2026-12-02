@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef NUSDOWNLOADER_H
 #define NUSDOWNLOADER_H
 

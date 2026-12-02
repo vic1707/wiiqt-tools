@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef NANDBIN_H
 #define NANDBIN_H
 

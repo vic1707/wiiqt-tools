@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-2.0-only
+// giantpune's WiiQt code is GPL-3.0-only; the parts marked below are
+// Segher Boessenkool's, GPL-2.0-only, which GPLv3 code cannot be combined with.
 #include "tiktmd.h"
 #include "tools.h"
 #include "aes.h"
@@ -456,6 +459,7 @@ bool Ticket::FakeSign()
 //and this BE() probably isnt too good for cross-platformyitutiveness
 #define BE32(a) (((a)[0] << 24)|((a)[1] << 16)|((a)[2] << 8)|(a)[3])
 
+// --- Segher Boessenkool, Copyright 2007,2008, GPL-2.0-only: bn_* from his bn.c; get_sig_len through check_cert_chain from his tools.c ---
 #define bn_zero(a,b)      memset(a,0,b)
 #define bn_copy(a,b,c)    memcpy(a,b,c)
 #define bn_compare(a,b,c) memcmp(a,b,c)
@@ -691,3 +695,4 @@ int check_cert_chain( const QByteArray &data )
             return -sub_len;
     }
 }
+// --- end of Segher Boessenkool's code ---

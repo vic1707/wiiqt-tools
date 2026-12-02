@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef COREINCLUDES_H
 #define COREINCLUDES_H
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef NANDSPARE_H
 #define NANDSPARE_H
 

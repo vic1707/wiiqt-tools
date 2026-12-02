@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef NANDITEM_H
 #define NANDITEM_H
 

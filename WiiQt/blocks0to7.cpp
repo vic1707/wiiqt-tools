@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #include "blocks0to7.h"
 #include "tools.h"
 #include "tiktmd.h"

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef NANDINSTALL_H
 #define NANDINSTALL_H
 

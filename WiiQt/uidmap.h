@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #ifndef UIDMAP_H
 #define UIDMAP_H
 
