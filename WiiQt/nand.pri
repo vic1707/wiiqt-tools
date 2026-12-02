@@ -8,6 +8,5 @@ SOURCES += $$PWD/nandbin.cpp \
     $$PWD/tools.cpp \
     $$PWD/tiktmd.cpp \
     $$PWD/uidmap.cpp \
-    $$PWD/aes.c \
-    $$PWD/sha1.c
+    $$PWD/aes.c
 HEADERS += $$PWD/nandbin.h

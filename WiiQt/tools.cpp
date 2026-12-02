@@ -2,7 +2,6 @@
 #include <QRegularExpression>
 #include "coreincludes.h"
 #include "aes.h"
-#include "sha1.h"
 
 char ascii( char s ) {
     if ( s < 0x20 ) return '.';

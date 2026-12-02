@@ -21,7 +21,6 @@ SOURCES += main.cpp \
     ../WiiQt/settingtxtdialog.cpp \
     ../WiiQt/wad.cpp \
     ../WiiQt/aes.c \
-    ../WiiQt/sha1.c \
     newnandbin.cpp \
     ../WiiQt/nandbin.cpp \
     ../WiiQt/nandinstall.cpp \

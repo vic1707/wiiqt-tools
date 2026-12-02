@@ -13,7 +13,6 @@ SOURCES += nand-check.cpp \
     ../WiiQt/tools.cpp \
     ../WiiQt/tiktmd.cpp \
     ../WiiQt/uidmap.cpp \
-    ../WiiQt/aes.c \
-    ../WiiQt/sha1.c
+    ../WiiQt/aes.c
 HEADERS += ../WiiQt/nandbin.h \
     ../WiiQt/nusdownloader.h
