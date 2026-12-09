@@ -99,6 +99,9 @@ until it was corrected to match. The exceptions keep their own terms:
 
 Each file in the NAND library carries an SPDX line.
 
+The release archives carry =COPYING=, =LICENSES/LGPL-3.0.txt= for the Qt frameworks
+they bundle, and a =SOURCE.txt= naming the tag they are built from.
+
 * Notes
 
 - You need your own NAND dumps and keys to use these tools.
