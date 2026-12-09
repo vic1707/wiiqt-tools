@@ -1,6 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only AND GPL-2.0-only
-// giantpune's WiiQt code is GPL-3.0-only; the parts marked below are
-// Segher Boessenkool's, GPL-2.0-only, which GPLv3 code cannot be combined with.
+// SPDX-License-Identifier: GPL-3.0-only
 #include "nandspare.h"
 #include "tools.h"
 
@@ -14,72 +12,53 @@ void NandSpare::SetHMacKey( const QByteArray &key )
     hmacKey = key;
 }
 
-// --- Segher Boessenkool, Copyright 2007,2008, GPL-2.0-only: parity and calc_ecc from his Wii tools' tools.c ---
-quint8 NandSpare::Parity( quint8 x )
-{
-    quint8 y = 0;
-    while( x )
-    {
-        y ^= ( x & 1 );
-        x >>= 1;
-    }
-    return y;
-}
-
+// The NAND controller keeps 4 bytes of ECC for each 512-byte quarter of a
+// page, a Hamming code over its 4096 bits. Give every bit an address, its byte
+// offset times 8 plus its index in the byte (0 = least significant): the second
+// 16-bit word has bit k set when an odd number of the set bits have address bit
+// k set, which is the XOR of the addresses of all the set bits. The first word
+// does the same for the set bits with address bit k clear, so it is the second
+// word inverted when the quarter holds an odd number of set bits. Both words
+// use their low 12 bits and are stored little endian.
 QByteArray NandSpare::CalcEcc( const QByteArray &in )
 {
     if( in.size() != 0x800 )
         return QByteArray();
 
-    quint8 a[ 12 ][ 2 ];
-    quint32 a0, a1;
-    quint8 x;
+    // for each byte value: the XOR of the indexes of its set bits, and whether
+    // it has an odd number of them (bit 3)
+    static const QVector<quint8> byteSummary = []
+    {
+        QVector<quint8> summary( 256 );
+        for( int value = 0; value < 256; value++ )
+            for( int bit = 0; bit < 8; bit++ )
+                if( value & ( 1 << bit ) )
+                    summary[ value ] ^= bit | 8;
+        return summary;
+    }();
 
     QByteArray ret( 16, '\0' );
-    char* ecc = ret.data();
-    const char* data = in.data();
-
-    for( int k = 0; k < 4; k++ )
+    const quint8 *data = reinterpret_cast<const quint8 *>( in.constData() );
+    for( int quarter = 0; quarter < 4; quarter++ )
     {
-        memset( a, 0, sizeof a );
-        for( int i = 0; i < 512; i++ )
+        quint16 setAddresses = 0;
+        bool oddCount = false;
+        for( int offset = 0; offset < 512; offset++ )
         {
-            x = data[ i ];
-            for( int j = 0; j < 9; j++ )
-                a[ 3 + j ][ ( i >> j ) & 1 ] ^= x;
+            const quint8 summary = byteSummary[ data[ quarter * 512 + offset ] ];
+            setAddresses ^= summary & 7;
+            if( summary & 8 )
+            {
+                setAddresses ^= offset << 3;
+                oddCount = !oddCount;
+            }
         }
-
-        x = a[ 3 ][ 0 ] ^ a[ 3 ][ 1 ];
-        a[ 0 ][ 0 ] = x & 0x55;
-        a[ 0 ][ 1 ] = x & 0xaa;
-        a[ 1 ][ 0 ] = x & 0x33;
-        a[ 1 ][ 1 ] = x & 0xcc;
-        a[ 2 ][ 0 ] = x & 0x0f;
-        a[ 2 ][ 1 ] = x & 0xf0;
-
-        for( int j = 0; j < 12; j++ )
-        {
-            a[ j ][ 0 ] = Parity( a[ j ][ 0 ]);
-            a[ j ][ 1 ] = Parity( a[ j ][ 1 ]);
-        }
-        a0 = a1 = 0;
-
-        for( int j = 0; j < 12; j++ )
-        {
-            a0 |= a[ j ][ 0 ] << j;
-            a1 |= a[ j ][ 1 ] << j;
-        }
-        ecc[ 0 ] = a0;
-        ecc[ 1 ] = a0 >> 8;
-        ecc[ 2 ] = a1;
-        ecc[ 3 ] = a1 >> 8;
-
-        data += 512;
-        ecc += 4;
+        const quint16 clearAddresses = oddCount ? ( setAddresses ^ 0xfff ) : setAddresses;
+        qToLittleEndian<quint16>( clearAddresses, reinterpret_cast<uchar *>( ret.data() + quarter * 4 ) );
+        qToLittleEndian<quint16>( setAddresses, reinterpret_cast<uchar *>( ret.data() + quarter * 4 + 2 ) );
     }
     return ret;
 }
-// --- end of Segher Boessenkool's code ---
 
 void wbe32(void *ptr, quint32 val) { *(quint32*)ptr = qFromBigEndian( (quint32)val ); }
 void wbe16(void *ptr, quint16 val) { *(quint16*)ptr = qFromBigEndian( val ); }

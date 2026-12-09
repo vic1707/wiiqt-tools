@@ -16,7 +16,6 @@ public:
     QByteArray Get_hmac_meta( const QByteArray &cluster, quint16 super_blk );
 
     static QByteArray CalcEcc( const QByteArray &in );
-    static quint8 Parity( quint8 x );
 private:
     QByteArray hmacKey;
 

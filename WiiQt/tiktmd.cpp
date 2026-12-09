@@ -1,6 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only AND GPL-2.0-only
-// giantpune's WiiQt code is GPL-3.0-only; the parts marked below are
-// Segher Boessenkool's, GPL-2.0-only, which GPLv3 code cannot be combined with.
+// SPDX-License-Identifier: GPL-3.0-only
 #include "tiktmd.h"
 #include "tools.h"
 #include "aes.h"
@@ -455,244 +453,295 @@ bool Ticket::FakeSign()
 }
 
 
-//theres probably a better place to put all this stuff.  but until then, just put it here
-//and this BE() probably isnt too good for cross-platformyitutiveness
-#define BE32(a) (((a)[0] << 24)|((a)[1] << 16)|((a)[2] << 8)|(a)[3])
-
-// --- Segher Boessenkool, Copyright 2007,2008, GPL-2.0-only: bn_* from his bn.c; get_sig_len through check_cert_chain from his tools.c ---
-#define bn_zero(a,b)      memset(a,0,b)
-#define bn_copy(a,b,c)    memcpy(a,b,c)
-#define bn_compare(a,b,c) memcmp(a,b,c)
-
-// calc a = a mod N, given n = size of a,N in bytes
-static void bn_sub_modulus( quint8 *a, const quint8 *N, const quint32 n )
+// Signature checks for tickets, TMDs and certificates.
+//
+// A signed blob starts with a big-endian signature type, the signature and
+// padding to a multiple of 0x40 bytes. The signed body follows, starting with
+// the 0x40-byte issuer chain, such as "Root-CA00000001-XS00000003": the key
+// named XS00000003 in the certificate issued by Root-CA00000001. A certificate
+// body continues with the key type at 0x40, the key's name at 0x44 and the
+// public key at 0x88; an RSA key is the modulus then a 4-byte exponent.
+// Signatures are RSA with PKCS #1 v1.5 padding over the body's SHA-1.
+namespace
 {
-    quint32 dig;
-    quint8 c = 0;
 
-    for( quint32 i = n - 1; i < n; i-- )
-    {
-        dig = N[ i ] + c;
-        c = ( a [ i ] < dig );
-        a[ i ] -= dig;
-    }
-}
+const quint32 SIG_RSA4096 = 0x10000;
+const quint32 SIG_RSA2048 = 0x10001;
+const quint32 SIG_ECC = 0x10002;
+const quint32 KEY_RSA4096 = 0;
+const quint32 KEY_RSA2048 = 1;
+const quint32 KEY_ECC = 2;
 
-// calc d = (a + b) mod N, given n = size of d,a,b,N in bytes
-static void bn_add( quint8 *d, const quint8 *a, const quint8 *b, const quint8 *N, const quint32 n )
+// bytes taken by the signature type, the signature and its padding; 0 if unknown
+int SignatureBlockSize( quint32 type )
 {
-    quint32 i;
-    quint32 dig;
-    quint8 c = 0;
-
-    for( i = n - 1; i < n; i--)
-    {
-        dig = a[ i ] + b[ i ] + c;
-        c = ( dig >= 0x100 );
-        d[ i ] = dig;
-    }
-    if( c )
-        bn_sub_modulus( d, N, n );
-
-    if( bn_compare( d, N, n ) >= 0 )
-        bn_sub_modulus( d, N, n );
-}
-
-// calc d = (a * b) mod N, given n = size of d,a,b,N in bytes
-static void bn_mul( quint8 *d, const quint8 *a, const quint8 *b, const quint8 *N, const quint32 n )
-{
-    quint8 mask;
-    bn_zero( d, n );
-
-    for( quint32 i = 0; i < n; i++ )
-        for( mask = 0x80; mask != 0; mask >>= 1 )
-        {
-	    bn_add( d, d, d, N, n );
-	    if( ( a[ i ] & mask ) != 0 )
-            bn_add( d, d, b, N, n );
-	}
-}
-
-// calc d = (a ^ e) mod N, given n = size of d,a,N and en = size of e in bytes
-static void bn_exp( quint8 *d, const quint8 *a, const quint8 *N, const quint32 n, const quint8 *e, const quint32 en )
-{
-    quint8 t[ 512 ];
-    quint8 mask;
-
-    bn_zero( d, n );
-    d[ n-1 ] = 1;
-    for( quint32 i = 0; i < en; i++ )
-        for( mask = 0x80; mask != 0; mask >>= 1 )
-        {
-	    bn_mul( t, d, d, N, n );
-	    if( ( e [ i ] & mask ) != 0 )
-            bn_mul( d, t, a, N, n );
-	    else
-            bn_copy( d, t, n );
-	}
-}
-
-static int get_sig_len( const quint8 *sig )
-{
-    quint32 type;
-    type = BE32( sig );
-    switch( type - 0x10000 )
-    {
-    case 0:
-        return 0x240;
-    case 1:
-        return 0x140;
-    case 2:
-        return 0x80;
-    }
-    return -ERROR_SIG_TYPE;
-}
-
-static int get_sub_len( const quint8 *sub )
-{
-    quint32 type;
-    type = BE32( sub + 0x40 );
     switch( type )
     {
-    case 0: return 0x2c0;
-    case 1: return 0x1c0;
-    case 2: return 0x100;
+    case SIG_RSA4096: return 4 + 0x200 + 0x3c;
+    case SIG_RSA2048: return 4 + 0x100 + 0x3c;
+    case SIG_ECC:     return 4 + 0x3c + 0x40;
     }
-    return -ERROR_SUB_TYPE;
+    return 0;
 }
 
-static int check_rsa( const QByteArray &h, const quint8 *sig, const quint8 *key, const quint32 n )
+// bytes taken by a certificate body; 0 if the key type is unknown
+int CertificateBodySize( quint32 keyType )
 {
-    quint8 correct[ 0x200 ], x[ 0x200 ];
-    static const quint8 ber[ 16 ] = { 0x00,0x30,0x21,0x30,0x09,0x06,0x05,0x2b,
-                                      0x0e,0x03,0x02,0x1a,0x05,0x00,0x04,0x14 };
-    correct[ 0 ] = 0;
-    correct[ 1 ] = 1;
-    memset( correct + 2, 0xff, n - 38 );
-    memcpy( correct + n - 36, ber, 16 );
-    memcpy( correct + n - 20, h.constData(), 20 );
+    switch( keyType )
+    {
+    case KEY_RSA4096: return 0x88 + 0x200 + 4 + 0x34;
+    case KEY_RSA2048: return 0x88 + 0x100 + 4 + 0x34;
+    case KEY_ECC:     return 0x88 + 0x3c + 0x3c;
+    }
+    return 0;
+}
 
-    bn_exp( x, sig, key, n, key + n, 4 );
+// the NUL-terminated string in the size bytes at text
+QByteArray FixedString( const char *text, int size )
+{
+    return QByteArray( text, qstrnlen( text, size ) );
+}
 
-	//qDebug() << "Decrypted signature hash:" << QByteArray( (const char*)&x[ n-20 ], 20 ).toHex();
-	//qDebug() << "               SHA1 hash:" << h.toHex();
+// Unsigned integers as little-endian arrays of 32-bit words.
+typedef QVector<quint32> Number;
 
-    if( memcmp( correct, x, n ) == 0 )
-        return 0;
+Number FromBigEndian( const quint8 *bytes, int size )
+{
+    Number number( size / 4 );
+    for( int i = 0; i < number.size(); i++ )
+        number[ i ] = qFromBigEndian<quint32>( bytes + size - 4 * ( i + 1 ) );
+    return number;
+}
 
-    if( strncmp( (char*)h.constData(), (char*) x + n - 20, 20 ) == 0 )
+QByteArray ToBigEndian( const Number &number )
+{
+    QByteArray bytes( number.size() * 4, '\0' );
+    for( int i = 0; i < number.size(); i++ )
+        qToBigEndian<quint32>( number[ i ], reinterpret_cast<uchar *>( bytes.data() + bytes.size() - 4 * ( i + 1 ) ) );
+    return bytes;
+}
+
+bool AtLeast( const Number &a, const Number &b )
+{
+    for( int i = a.size() - 1; i >= 0; i-- )
+        if( a[ i ] != b[ i ] )
+            return a[ i ] > b[ i ];
+    return true;
+}
+
+// a -= b, ignoring the borrow out of the top word
+void Subtract( Number &a, const Number &b )
+{
+    quint64 borrow = 0;
+    for( int i = 0; i < a.size(); i++ )
+    {
+        const quint64 difference = quint64( a[ i ] ) - b[ i ] - borrow;
+        a[ i ] = quint32( difference );
+        borrow = ( difference >> 32 ) & 1;
+    }
+}
+
+// Montgomery arithmetic modulo an odd modulus M of n words, with R = 2^(32n)
+// (Koc, Acar and Kaliski's CIOS method).
+class Montgomery
+{
+public:
+    explicit Montgomery( const Number &modulus ) : m( modulus )
+    {
+        // -1/M mod 2^32 by Newton's iteration; an odd x is its own inverse mod 8
+        quint32 inverse = m[ 0 ];
+        for( int i = 0; i < 4; i++ )
+            inverse *= 2 - m[ 0 ] * inverse;
+        mPrime = 0 - inverse;
+
+        // R^2 mod M, doubling 1 modulo M 64n times
+        rSquared = Number( m.size() );
+        rSquared[ 0 ] = 1;
+        for( int i = 0; i < 64 * m.size(); i++ )
+        {
+            const bool carry = rSquared.last() >> 31;
+            for( int j = m.size() - 1; j > 0; j-- )
+                rSquared[ j ] = ( rSquared[ j ] << 1 ) | ( rSquared[ j - 1 ] >> 31 );
+            rSquared[ 0 ] <<= 1;
+            if( carry || AtLeast( rSquared, m ) )
+                Subtract( rSquared, m );
+        }
+    }
+
+    // a * b / R mod M, for a, b < M
+    Number Multiply( const Number &a, const Number &b ) const
+    {
+        const int n = m.size();
+        QVector<quint32> t( n + 2 );
+        for( int i = 0; i < n; i++ )
+        {
+            quint64 carry = 0;
+            for( int j = 0; j < n; j++ )
+            {
+                const quint64 sum = t[ j ] + quint64( a[ j ] ) * b[ i ] + carry;
+                t[ j ] = quint32( sum );
+                carry = sum >> 32;
+            }
+            quint64 sum = t[ n ] + carry;
+            t[ n ] = quint32( sum );
+            t[ n + 1 ] = quint32( sum >> 32 );
+
+            const quint32 factor = t[ 0 ] * mPrime;
+            carry = ( t[ 0 ] + quint64( factor ) * m[ 0 ] ) >> 32;
+            for( int j = 1; j < n; j++ )
+            {
+                sum = t[ j ] + quint64( factor ) * m[ j ] + carry;
+                t[ j - 1 ] = quint32( sum );
+                carry = sum >> 32;
+            }
+            sum = t[ n ] + carry;
+            t[ n - 1 ] = quint32( sum );
+            t[ n ] = t[ n + 1 ] + quint32( sum >> 32 );
+        }
+        Number result = t.mid( 0, n );
+        if( t[ n ] || AtLeast( result, m ) )
+            Subtract( result, m );
+        return result;
+    }
+
+    // base ^ exponent mod M
+    Number Power( Number base, quint32 exponent ) const
+    {
+        while( AtLeast( base, m ) )
+            Subtract( base, m );
+        Number one( m.size() );
+        one[ 0 ] = 1;
+        const Number scaledBase = Multiply( base, rSquared );
+        Number result = Multiply( one, rSquared );
+        for( int bit = 31; bit >= 0; bit-- )
+        {
+            result = Multiply( result, result );
+            if( exponent & ( 1u << bit ) )
+                result = Multiply( result, scaledBase );
+        }
+        return Multiply( result, one );
+    }
+
+private:
+    Number m;
+    quint32 mPrime;
+    Number rSquared;
+};
+
+// Checks an RSA signature of size bytes over a body whose SHA-1 is digest,
+// against the modulus (followed by the exponent) at key.
+int CheckRsa( const QByteArray &digest, const quint8 *signature, const quint8 *key, int size )
+{
+    const Number modulus = FromBigEndian( key, size );
+    if( !( modulus[ 0 ] & 1 ) )
+        return ERROR_RSA_HASH;
+    const QByteArray decrypted = ToBigEndian( Montgomery( modulus ).Power( FromBigEndian( signature, size ),
+                                                                         qFromBigEndian<quint32>( key + size ) ) );
+
+    // PKCS #1 v1.5: 00 01, 0xff padding, 00, then SHA-1's DigestInfo
+    static const char sha1DigestInfo[] = { 0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02,
+                                           0x1a, 0x05, 0x00, 0x04, 0x14 };
+    QByteArray expected( size, char( 0xff ) );
+    expected[ 0 ] = 0;
+    expected[ 1 ] = 1;
+    expected[ size - 20 - int( sizeof sha1DigestInfo ) - 1 ] = 0;
+    expected.replace( size - 20 - int( sizeof sha1DigestInfo ), int( sizeof sha1DigestInfo ),
+                      QByteArray( sha1DigestInfo, sizeof sha1DigestInfo ) );
+    expected.replace( size - 20, 20, digest );
+    if( decrypted == expected )
+        return ERROR_SUCCESS;
+
+    // Old IOS versions compared only the hashes, as C strings: a decrypted hash
+    // that matches up to its first NUL byte passed (the "trucha" bug)
+    const QByteArray decryptedDigest = decrypted.right( 20 );
+    bool truncatedMatch = true;
+    for( int i = 0; i < 20 && truncatedMatch; i++ )
+    {
+        truncatedMatch = decryptedDigest[ i ] == digest[ i ];
+        if( !decryptedDigest[ i ] )
+            break;
+    }
+    if( truncatedMatch )
         return ERROR_RSA_FAKESIGNED;
 
-	qDebug() << "Decrypted signature hash:" << qPrintable( QString( QByteArray( (const char*)&x[ n-20 ], 20 ).toHex() ) );
-	qDebug() << "               SHA1 hash:" << qPrintable( QString( h.toHex() ) );
+    qDebug() << "Decrypted signature hash:" << qPrintable( QString( decryptedDigest.toHex() ) );
+    qDebug() << "               SHA1 hash:" << qPrintable( QString( digest.toHex() ) );
     return ERROR_RSA_HASH;
 }
 
-static int check_hash( const QByteArray &h, const quint8 *sig, const quint8 *key )
-{
-    quint32 type;
-    type = BE32( sig ) - 0x10000;
-    if( (qint32)type != BE32( key + 0x40 ) )
-        return ERROR_RSA_TYPE_MISMATCH;
-
-    if( type == 1 )
-        return check_rsa( h, sig + 4, key + 0x88, 0x100 );
-    return ERROR_RSA_TYPE_UNKNOWN;
-}
-
-static const quint8* find_cert_in_chain( const quint8 *sub, const quint8 *cert, const quint32 cert_len, int *err )
-{
-    char parent[ 64 ], *child;
-    int sig_len, sub_len;
-    const quint8 *p, *issuer;
-
-    strncpy( parent, (char*)sub, sizeof parent );
-    parent[ sizeof parent - 1 ] = 0;
-    child = strrchr( parent, '-' );
-    if( child )
-        *child++ = 0;
-    else
-    {
-        *parent = 0;
-        child = (char*)sub;
-    }
-
-    *err = -ERROR_CERT_NOT_FOUND;
-
-    for( p = cert; p < cert + cert_len; p += sig_len + sub_len )
-    {
-        sig_len = get_sig_len( p );
-        if( sig_len < 0 )
-        {
-            *err = sig_len;
-            break;
-        }
-        issuer = p + sig_len;
-        sub_len = get_sub_len( issuer );
-        if( sub_len < 0 )
-        {
-            *err = sub_len;
-            break;
-        }
-        if( strcmp( parent, (char*)issuer ) == 0 && strcmp( child, (char*)issuer + 0x44 ) == 0 )
-            return p;
-    }
-    return NULL;
 }
 
 int check_cert_chain( const QByteArray &data )
 {
-    int cert_err;
-    const quint8* key;
-    const quint8 *sig, *sub, *key_cert;
-    int sig_len, sub_len;
-    QByteArray h;
-    int ret;
-    const quint8 *certificates = certs_dat;
-
-    sig = (const quint8*)data.constData();
-    sig_len = get_sig_len( sig );
-    if( sig_len < 0 )
-        return -sig_len;
-
-    sub = (const quint8*)( data.data() + sig_len );
-    sub_len = data.size() - sig_len;
-    if( sub_len <= 0 )
+    if( data.size() < 4 )
+        return ERROR_SIG_TYPE;
+    quint32 signatureType = qFromBigEndian<quint32>( data.constData() );
+    const int signatureSize = SignatureBlockSize( signatureType );
+    if( !signatureSize )
+        return ERROR_SIG_TYPE;
+    if( data.size() <= signatureSize )
         return ERROR_SUB_TYPE;
 
-    for( ; ; )
+    // the signature and body being checked: first the blob's, then those of
+    // each certificate up the chain
+    const quint8 *signature = reinterpret_cast<const quint8 *>( data.constData() ) + 4;
+    QByteArray body = data.mid( signatureSize );
+    const QByteArray certificates = QByteArray::fromRawData( reinterpret_cast<const char *>( certs_dat ), CERTS_DAT_SIZE );
+
+    // each step goes to a shorter issuer chain
+    for( ;; )
     {
-        //qDebug() << "Verifying using" << QString( (const char*) sub );
-        if( strcmp((char*)sub, "Root" ) == 0 )
+        const QByteArray issuer = FixedString( body.constData(), qMin( body.size(), 0x40 ) );
+        if( issuer == "Root" )
         {
-            key = root_dat;
-            h = GetSha1( QByteArray( (const char*)sub, sub_len ) );
-            if( BE32( sig ) != 0x10000 )
+            if( signatureType != SIG_RSA4096 )
                 return ERROR_SIG_TYPE;
-            return check_rsa( h, sig + 4, key, 0x200 );
+            return CheckRsa( GetSha1( body ), signature, root_dat, 0x200 );
         }
 
-        key_cert = find_cert_in_chain( sub, certificates, CERTS_DAT_SIZE, &cert_err );
-        if( key_cert )
-            cert_err = get_sig_len( key_cert );
+        // the certificate issued by the chain's parent ("Root-CA00000001") to
+        // its last name ("XS00000003"); a chain without parent has an empty one
+        const int dash = issuer.lastIndexOf( '-' );
+        const QByteArray parent = dash < 0 ? QByteArray() : issuer.left( dash );
+        const QByteArray name = issuer.mid( dash + 1 );
+        const char *certificate = nullptr;
+        int certificateSignatureSize = 0;
+        quint32 keyType = 0;
+        for( int offset = 0; offset < certificates.size() && !certificate; )
+        {
+            const char *candidate = certificates.constData() + offset;
+            const int candidateSignatureSize = SignatureBlockSize( qFromBigEndian<quint32>( candidate ) );
+            if( !candidateSignatureSize )
+                return ERROR_SIG_TYPE;
+            const char *candidateBody = candidate + candidateSignatureSize;
+            const quint32 candidateKeyType = qFromBigEndian<quint32>( candidateBody + 0x40 );
+            const int candidateBodySize = CertificateBodySize( candidateKeyType );
+            if( !candidateBodySize )
+                return ERROR_SUB_TYPE;
+            if( FixedString( candidateBody, 0x40 ) == parent && FixedString( candidateBody + 0x44, 0x40 ) == name )
+            {
+                certificate = candidate;
+                certificateSignatureSize = candidateSignatureSize;
+                keyType = candidateKeyType;
+            }
+            offset += candidateSignatureSize + candidateBodySize;
+        }
+        if( !certificate )
+            return ERROR_CERT_NOT_FOUND;
 
-        if( cert_err < 0 )
-            return -cert_err;
-        key = key_cert + cert_err;
-
-        h = GetSha1( QByteArray( (const char*)sub, sub_len ) );
-        ret = check_hash( h, sig, key );
-        // remove this if statement if you don't want to check the whole chain
+        // certificates below Root carry RSA-2048 keys
+        if( signatureType - SIG_RSA4096 != keyType )
+            return ERROR_RSA_TYPE_MISMATCH;
+        if( keyType != KEY_RSA2048 )
+            return ERROR_RSA_TYPE_UNKNOWN;
+        const quint8 *key = reinterpret_cast<const quint8 *>( certificate + certificateSignatureSize ) + 0x88;
+        const int ret = CheckRsa( GetSha1( body ), signature, key, 0x100 );
         if( ret != ERROR_SUCCESS )
             return ret;
-        sig = key_cert;
-        sig_len = get_sig_len( sig );
-        if( sig_len < 0 )
-            return -sig_len;
-        sub = sig + sig_len;
-        sub_len = get_sub_len( sub );
-        if( sub_len < 0 )
-            return -sub_len;
+
+        // then check the certificate itself
+        signatureType = qFromBigEndian<quint32>( certificate );
+        signature = reinterpret_cast<const quint8 *>( certificate ) + 4;
+        body = QByteArray( certificate + certificateSignatureSize, CertificateBodySize( keyType ) );
     }
 }
-// --- end of Segher Boessenkool's code ---

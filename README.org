@@ -84,10 +84,12 @@ GPL-3.0-only, see =COPYING=: giantpune released WiiQt under GPLv3 (its Google
 Code project, =code.google.com/archive/p/wiiqt=). This fork's =COPYING= was GPL-2.0
 until it was corrected to match. The exceptions keep their own terms:
 
-- Segher Boessenkool's code is GPL-2.0-only (=LICENSES/GPL-2.0.txt=): =bn.cpp=,
-  =ec.cpp= and the marked parts of =tiktmd.cpp= and =nandspare.cpp=. GPLv2-only
-  code cannot be combined with GPLv3 code, so binaries built with it cannot be
-  distributed.
+- =bn.cpp= and =ec.cpp= are Segher Boessenkool's, GPL-2.0-only
+  (=LICENSES/GPL-2.0.txt=), which cannot be combined with GPLv3 code. Only the
+  unmaintained =saveToy= uses them, so its binaries cannot be distributed. The
+  NAND library's ECC (=NandSpare::CalcEcc=) and signature checks
+  (=check_cert_chain=) were also his code; they are reimplementations now,
+  giving the same results.
 - =aes.c= (Mike Scott) grants free direct or derivative use; =md5.cpp= carries
   RSA Data Security's license.
 - =sha1.c= (Paul E. Jones) grants no license. No library or tool built here
